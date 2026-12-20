@@ -1,5 +1,6 @@
 package com.example.booking;
 
+import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -7,13 +8,17 @@ import org.springframework.stereotype.Service;
 public class BookingService {
 
     @Autowired
-    private EventRepository eventRepository;
+    private EventService eventService;
 
     @Autowired
     private TicketRepository ticketRepository;
 
-    public Ticket book(Long eventId, String customerEmail) {
-        Event event = eventRepository.findById(eventId).get();
+    @Autowired
+    private TicketDTOMapper ticketDTOMapper;
+
+    @Transactional
+    public TicketDTO book(Long eventId, String customerEmail) {
+        Event event = eventService.findById(eventId);
         if (event.getSeatsAvailable() <= 0) {
             throw new SoldOutException(eventId);
         }
@@ -23,9 +28,21 @@ public class BookingService {
         ticket.setEvent(event);
         ticket.setCustomerEmail(customerEmail);
         ticket.setPrice(event.getTicketPrice());
-        ticket.setStatus("BOOKED");
-        return ticketRepository.save(ticket);
+        ticket.setStatus(String.valueOf(TicketStatus.BOOKED));
+        return ticketDTOMapper.convertTicketEntityToDTO(ticketRepository.save(ticket));
     }
 
     // TODO: cancelBooking(Long bookingId)
+
+    @Transactional
+    public void cancelBooking(Long bookingId) {
+        Ticket ticket = ticketRepository.findById(bookingId).orElseThrow(()-> new BookingIdNotFoundException("Booking with id "+bookingId+"not found"));
+        if(ticket.getStatus().equals(String.valueOf(TicketStatus.CANCELLED))) {
+            throw new TicketAlreadyCancelledException("Ticket already cancelled for booking with id "+bookingId);
+        }
+        Event event= ticket.getEvent();
+        event.setSeatsAvailable(event.getSeatsAvailable() + 1);
+        ticket.setStatus(String.valueOf(TicketStatus.CANCELLED));
+        ticketRepository.save(ticket);
+    }
 }
